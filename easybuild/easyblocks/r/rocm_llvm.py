@@ -159,12 +159,14 @@ class EB_ROCm_minus_LLVM(EB_LLVM):
 
     def _configure_build_targets(self):
         """
-        Determine the build targets; the NVPTX target is only built for ROCm-LLVM if explicitly requested.
+        Determine the build targets; for the automatically detected targets, the NVPTX target is only built for
+        ROCm-LLVM if explicitly requested.
 
         AMD does not build or test NVPTX offloading in its LLVM fork, so do not enable it just because
         CUDA compute capabilities are configured for the site. Set build_target_nvptx to True to enable it.
+        An explicit 'build_targets' is left alone: it decides (as modified by build_target_nvptx, if set).
         """
-        if self.cfg['build_target_nvptx'] is None:
+        if self.cfg['build_target_nvptx'] is None and not self.cfg['build_targets']:
             self.log.info("NVPTX target not explicitly requested via 'build_target_nvptx', disabling it for ROCm-LLVM")
             self.cfg['build_target_nvptx'] = False
         super()._configure_build_targets()

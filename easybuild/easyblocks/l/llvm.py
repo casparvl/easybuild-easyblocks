@@ -219,10 +219,14 @@ class EB_LLVM(CMakeMake):
             'build_openmp_offload': [True, "Build the LLVM OpenMP offload runtime", CUSTOM],
             'build_openmp_tools': [True, "Build the LLVM OpenMP tools interface", CUSTOM],
             'build_runtimes': [False, "Build the LLVM runtimes (compiler-rt, libunwind, libcxx, libcxxabi)", CUSTOM],
-            'build_target_amdgpu': [None, "Build the AMDGPU target (and offload runtime); if None this is decided "
-                                          "based on a ROCR-Runtime dependency or AMDGCN capabilities", CUSTOM],
-            'build_target_nvptx': [None, "Build the NVPTX target (and offload runtime); if None this is decided "
-                                         "based on a CUDA dependency or CUDA compute capabilities", CUSTOM],
+            'build_target_amdgpu': [None, "Enforce building (True) or not building (False) the AMDGPU target (and "
+                                          "offload runtime), on top of 'build_targets' or the automatic detection "
+                                          "(based on a ROCR-Runtime dependency or AMDGCN capabilities). "
+                                          "False cannot be combined with build_targets = ['all']", CUSTOM],
+            'build_target_nvptx': [None, "Enforce building (True) or not building (False) the NVPTX target (and "
+                                         "offload runtime), on top of 'build_targets' or the automatic detection "
+                                         "(based on a CUDA dependency or CUDA compute capabilities). "
+                                         "False cannot be combined with build_targets = ['all']", CUSTOM],
             'build_targets': [None, "Build targets for LLVM (host architecture if None). Possible values: " +
                                     ', '.join(ALL_TARGETS), CUSTOM],
             'debug_tests': [True, "Enable verbose output for tests", CUSTOM],
@@ -459,9 +463,22 @@ class EB_LLVM(CMakeMake):
                               "are set, please use only the build option 'amdgcn_capabilities'")
 
         # GPU targets are enabled based on dependencies and configured capabilities,
-        # unless explicitly enabled/disabled via 'build_target_nvptx' / 'build_target_amdgpu'
+        # unless explicitly enabled/disabled via 'build_target_nvptx' / 'build_target_amdgpu'.
+        # An explicit 'build_targets' decides on its own: the options can only be used to check it.
         nvptx_forced = self.cfg['build_target_nvptx']
         amdgpu_forced = self.cfg['build_target_amdgpu']
+
+        build_targets = self.cfg['build_targets'] or []
+
+        # 'all' is passed on to LLVM as is, and includes the GPU targets, so none of them can be removed from it
+        if 'all' in build_targets:
+            if nvptx_forced is False:
+                raise EasyBuildError("build_targets contains 'all', which includes NVPTX, but 'build_target_nvptx' "
+                                     "is False. Use an explicit list of targets in 'build_targets' instead of 'all'.")
+            if amdgpu_forced is False:
+                raise EasyBuildError("build_targets contains 'all', which includes AMDGPU, but 'build_target_amdgpu' "
+                                     "is False. Use an explicit list of targets in 'build_targets' instead of 'all'.")
+
         if nvptx_forced is False:
             self.log.info("NVPTX target explicitly disabled, ignoring CUDA dependency/compute capabilities")
             cuda_cc_list = []
@@ -472,7 +489,6 @@ class EB_LLVM(CMakeMake):
         rocr_dep = 'rocr-runtime' in self.deps and amdgpu_forced is not False
 
         # Build targets
-        build_targets = self.cfg['build_targets'] or []
         if not build_targets:
             self.log.debug("No build targets specified, using default detection")
             arch = get_cpu_architecture()
@@ -526,9 +542,17 @@ class EB_LLVM(CMakeMake):
         self.amdgpu_target_cond = (BUILD_TARGET_AMDGPU in build_targets) or all_target_cond
 
         if nvptx_forced is False and self.nvptx_target_cond:
-            raise EasyBuildError("NVPTX target explicitly disabled, but included in manually specified build targets")
+            raise EasyBuildError(
+                "NVPTX is in the manually specified build targets, but 'build_target_nvptx' is False"
+            )
+        if nvptx_forced and not self.nvptx_target_cond:
+            raise EasyBuildError("'build_target_nvptx' is True, but NVPTX not in manually specified build targets")
         if amdgpu_forced is False and self.amdgpu_target_cond:
-            raise EasyBuildError("AMDGPU target explicitly disabled, but included in manually specified build targets")
+            raise EasyBuildError(
+                "AMDGPU is in the manually specified build targets, but 'build_target_amdgpu' is False"
+            )
+        if amdgpu_forced and not self.amdgpu_target_cond:
+            raise EasyBuildError("'build_target_amdgpu' is True, but AMDGPU not in manually specified build targets")
         if cuda_dep and not self.nvptx_target_cond:
             raise EasyBuildError("CUDA dependency detected, but NVPTX not in manually specified build targets")
         if cuda_cc_list and not self.nvptx_target_cond:
